@@ -62,6 +62,7 @@ header.kiosk-header {
 }
 .logo img {
   height: 56px; width: auto;
+  background: var(--white); border-radius: 8px; padding: 4px 8px;
 }
 .title-stack {
   display: flex; flex-direction: column;
@@ -222,6 +223,14 @@ textarea { min-height: 70px; resize: vertical; }
 /* ===== Two-column row ===== */
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 /* ===== Success screen ===== */
+.signout-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.signout-list button {
+  text-align: left; padding: 16px 18px; border: 1.5px solid var(--border); border-radius: 12px;
+  background: var(--white); cursor: pointer; font-size: 18px; font-weight: 600;
+}
+.signout-list button:hover, .signout-list button:active { border-color: var(--orange); background: var(--orange-soft); }
+.signout-list button small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); margin-top: 4px; }
+.success-screen .next { font-size: 16px; color: var(--text); margin: -16px auto 28px; max-width: 560px; }
 .success-screen { align-items: center; justify-content: center; text-align: center; flex: 1; }
 .checkmark {
   width: 120px; height: 120px; border-radius: 50%;
@@ -292,8 +301,7 @@ footer .status-dot.queued { background: var(--info); }
   <!-- ============== HEADER ============== -->
   <header class="kiosk-header">
     <div class="logo">
-      <img src="PASTE_ORIGINAL_LOGO_DATA_URI_HERE" alt="Sunset Industries">
-      <!-- NOTE: the original file's embedded base64 logo goes in the src above. -->
+      <img src="logo.png" alt="Sunset Industries">
     </div>
     <div class="title-stack">
       <span class="t">Visitor Sign-In</span>
@@ -321,8 +329,9 @@ footer .status-dot.queued { background: var(--info); }
           <div class="tile-desc">Pre-approved for unescorted access. Requires an ITAR briefing, U.S. person verification, and a Sunset manager's authorization.</div>
         </button>
       </div>
-      <div class="btn-row right">
-        <button type="button" class="btn primary large" id="btn-start">Continue →</button>
+      <div class="btn-row">
+        <button type="button" class="btn ghost large" id="btn-signout">Leaving? Sign out</button>
+        <button type="button" class="btn primary large" id="btn-start" style="margin-left:auto">Continue →</button>
       </div>
     </section>
     <!-- ============== SCREEN 2: ESCORTED FORM ============== -->
@@ -506,11 +515,22 @@ footer .status-dot.queued { background: var(--info); }
         <button type="button" class="btn primary large" id="uns-submit" style="margin-left:auto">Submit Sign-In & Authorize</button>
       </div>
     </section>
+    <!-- ============== SIGN-OUT ============== -->
+    <section class="screen" id="screen-signout">
+      <h1>Signing out</h1>
+      <p class="intro">Tap your name, then hand your visitor badge back before you leave.</p>
+      <div class="signout-list" id="signout-list"></div>
+      <p class="intro" id="signout-empty" style="display:none">Nobody is signed in on this kiosk today. If you can't find your name, please tell your escort.</p>
+      <div class="btn-row">
+        <button type="button" class="btn ghost" id="signout-back">← Back</button>
+      </div>
+    </section>
     <!-- ============== SCREEN 4: SUCCESS ============== -->
     <section class="screen success-screen" id="screen-success">
       <div class="checkmark">✓</div>
       <h1 id="success-greeting">Welcome to Sunset, friend!</h1>
       <p class="sub" id="success-sub">Your sign-in has been recorded. A copy was sent to management.</p>
+      <p class="next" id="success-next">Please wear your visitor badge where it can be seen, stay with your escort, and sign out here when you leave.</p>
       <div class="countdown" id="countdown">10</div>
       <div class="countdown-label">Returning to start in</div>
       <div class="btn-row" style="margin-top: 28px;">
@@ -571,8 +591,10 @@ footer .status-dot.queued { background: var(--info); }
    ============================================================ */
 /* ===== Configuration ===== */
 const CONFIG = {
-  // Power Automate HTTP-trigger URL — replace after Power Automate flow is set up
-  WEBHOOK_URL: 'https://default09de53b1edac406d85ce3fa85ba614.53.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/6e0eb19736fb4051b7fcc1690f615af9/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=hFV6ch2TO0LcKscdCv75BF4Gt8iQG3nomgfYpnc0fsU',
+  // Google Apps Script web app URL (see apps_script/Code.gs). Until it is set, sign-ins queue on this device.
+  WEBHOOK_URL: 'https://script.google.com/macros/s/AKfycbwbOyaqextW1ubiu4hmrSat_P4emiCss4XJX25OSCjEpVQf_U5RuYZvVWfBcKCbKaoC/exec',
+  // Must match the KIOSK_TOKEN script property in the Apps Script project.
+  KIOSK_TOKEN: '75c4f36b3bf848f6864ee76d3c34ef23',
   AUTO_RESET_SECONDS: 10,
   AUTO_INACTIVE_RESET_SECONDS: 180, // 3-min idle reset
 };
@@ -662,7 +684,9 @@ function populateTimeOutOptions() {
   const sel = $('esc-time-out');
   if (!sel) return;
   sel.innerHTML = '<option value="" disabled selected>Select a time…</option>';
-  for (let mins = 6 * 60; mins <= 17 * 60; mins += 15) {
+  const now = new Date();
+  const first = Math.ceil((now.getHours() * 60 + now.getMinutes() + 1) / 15) * 15;
+  for (let mins = Math.max(6 * 60, first); mins <= 18 * 60; mins += 15) {
     const h = Math.floor(mins / 60), m = mins % 60;
     const val = String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
     const ampm = h >= 12 ? 'PM' : 'AM';
@@ -686,6 +710,12 @@ function renderAreas() {
     container.appendChild(lbl);
   });
 }
+/* ===== Signature follows the name until the visitor types in it ===== */
+function mirrorSignature(nameId, sigId) {
+  const name = $(nameId), sig = $(sigId);
+  name.addEventListener('input', () => { if (sig.dataset.edited !== '1') sig.value = name.value; });
+  sig.addEventListener('input', () => { sig.dataset.edited = '1'; });
+}
 /* ===== Form prefill ===== */
 function prefillEscortedForm() {
   $('esc-name').value = '';
@@ -693,9 +723,10 @@ function prefillEscortedForm() {
   $('esc-purpose').value = '';
   $('esc-date').value = todayDateStr();
   $('esc-time-in').value = nowTimeStr();
+  populateTimeOutOptions();
   $('esc-time-out').value = '';
   $('esc-ack').checked = false;
-  $('esc-sig').value = '';
+  $('esc-sig').value = ''; delete $('esc-sig').dataset.edited;
   $('esc-escort-sig').value = '';
   document.querySelectorAll('#esc-company-chips .chip, #esc-purpose-chips .chip').forEach(c => c.classList.remove('active'));
 }
@@ -704,7 +735,7 @@ function prefillUnescortedForm() {
   $('uns-name').value = '';
   $('uns-company').value = '';
   $('uns-uspers').checked = false;
-  $('uns-sig').value = '';
+  $('uns-sig').value = ''; delete $('uns-sig').dataset.edited;
   $('uns-mgmt-id').checked = false;
   $('uns-purpose').value = '';
   $('uns-mgmt-name').value = '';
@@ -762,8 +793,12 @@ function validateUnescorted() {
   return true;
 }
 /* ===== Build payload ===== */
+function newVisitId() {
+  return (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()).replace(/-/g, '').slice(0, 10);
+}
 function buildEscortedPayload() {
   return {
+    visitId: newVisitId(),
     submittedAt: new Date().toISOString(),
     visitType: 'Escorted',
     visitorName: $('esc-name').value.trim(),
@@ -787,12 +822,13 @@ function buildEscortedPayload() {
     authDate: '',
     mgmtAuthSig: '',
     notes: '',
-    source: 'Kiosk v1',
+    source: 'Kiosk v2',
   };
 }
 function buildUnescortedPayload() {
   const areas = Array.from(document.querySelectorAll('#uns-areas input:checked')).map(i => i.value).join(', ');
   return {
+    visitId: newVisitId(),
     submittedAt: new Date().toISOString(),
     visitType: 'Unescorted',
     visitorName: $('uns-name').value.trim(),
@@ -816,7 +852,7 @@ function buildUnescortedPayload() {
     authDate: todayDateStr(),
     mgmtAuthSig: $('uns-mgmt-sig').value.trim(),
     notes: '',
-    source: 'Kiosk v1',
+    source: 'Kiosk v2',
   };
 }
 /* ===== Submission ===== */
@@ -827,18 +863,24 @@ async function submitPayload(payload) {
     return { ok: true, queued: true };
   }
   try {
-    const res = await fetch(CONFIG.WEBHOOK_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    await postEntry(payload);
     return { ok: true };
   } catch (e) {
     console.error('Submit failed:', e);
     queueOffline(payload);
     return { ok: false, queued: true, error: e.message };
   }
+}
+async function postEntry(payload) {
+  const res = await fetch(CONFIG.WEBHOOK_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(Object.assign({}, payload, { token: CONFIG.KIOSK_TOKEN })),
+  });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const out = await res.json();
+  if (!out.ok) throw new Error(out.error || 'not saved');
+  return out;
 }
 function queueOffline(payload) {
   const q = JSON.parse(localStorage.getItem('si_queue') || '[]');
@@ -853,12 +895,7 @@ async function retryQueue() {
   const remaining = [];
   for (const p of q) {
     try {
-      const res = await fetch(CONFIG.WEBHOOK_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(p),
-      });
-      if (!res.ok) remaining.push(p);
+      await postEntry(p);
     } catch (e) { remaining.push(p); }
   }
   localStorage.setItem('si_queue', JSON.stringify(remaining));
@@ -875,12 +912,57 @@ function updateStatusBadge() {
 }
 window.addEventListener('online', () => { updateStatusBadge(); retryQueue(); });
 window.addEventListener('offline', updateStatusBadge);
+/* ===== Today's visits on this kiosk (for sign-out) ===== */
+function todaysVisits() {
+  const v = JSON.parse(localStorage.getItem('si_visits') || '{}');
+  return v.date === todayDateStr() ? v.list : [];
+}
+function rememberVisit(p) {
+  const list = todaysVisits();
+  list.push({ id: p.visitId, name: p.visitorName, company: p.company, timeIn: p.timeIn, out: false });
+  localStorage.setItem('si_visits', JSON.stringify({ date: todayDateStr(), list }));
+}
+function showSignout() {
+  const list = todaysVisits().filter(v => !v.out);
+  const box = $('signout-list'); box.innerHTML = '';
+  $('signout-empty').style.display = list.length ? 'none' : 'block';
+  list.forEach(v => {
+    const b = document.createElement('button'); b.type = 'button';
+    b.textContent = v.name;
+    const sm = document.createElement('small'); sm.textContent = (v.company || '') + ' · in at ' + fmt12(v.timeIn);
+    b.appendChild(sm);
+    b.addEventListener('click', () => signOut(v));
+    box.appendChild(b);
+  });
+  screen('signout');
+}
+function fmt12(hhmm) {
+  if (!hhmm) return '';
+  const [h, m] = hhmm.split(':').map(Number);
+  return ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + (h >= 12 ? ' PM' : ' AM');
+}
+async function signOut(v) {
+  const payload = { action: 'signout', visitId: v.id, visitorName: v.name, timeOut: nowTimeStr(), dateOfVisit: todayDateStr() };
+  const list = todaysVisits().map(x => x.id === v.id ? Object.assign(x, { out: true }) : x);
+  localStorage.setItem('si_visits', JSON.stringify({ date: todayDateStr(), list }));
+  await submitPayload(payload);
+  $('success-greeting').textContent = 'Thanks for visiting, ' + ((v.name || '').split(' ')[0] || 'friend') + '!';
+  $('success-sub').textContent = 'You are signed out at ' + fmt12(payload.timeOut) + '.';
+  $('success-next').textContent = 'Please hand your visitor badge back before you leave.';
+  screen('success'); startCountdown();
+}
 /* ===== Success / reset ===== */
 function showSuccess(visitorName) {
   // Personalize greeting
   const firstName = (visitorName || '').split(' ')[0] || 'visitor';
   $('success-greeting').textContent = 'Welcome, ' + firstName + '!';
+  $('success-next').textContent = state.visitType === 'Unescorted'
+    ? 'Please wear your visitor badge where it can be seen, stay in the areas you are authorized for, and sign out here when you leave.'
+    : 'Please wear your visitor badge where it can be seen, stay with your escort, and sign out here when you leave.';
   screen('success');
+  startCountdown();
+}
+function startCountdown() {
   state.countdown = CONFIG.AUTO_RESET_SECONDS;
   $('countdown').textContent = state.countdown;
   clearInterval(state.countdownTimer);
@@ -936,6 +1018,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
   $('esc-back').addEventListener('click', () => screen('welcome'));
+  $('btn-signout').addEventListener('click', showSignout);
+  $('signout-back').addEventListener('click', () => screen('welcome'));
   $('uns-back').addEventListener('click', () => screen('welcome'));
   // Briefing modal
   $('open-briefing').addEventListener('click', () => $('briefing-modal').classList.add('show'));
@@ -953,9 +1037,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!validateEscorted()) return;
     $('esc-submit').disabled = true;
     const payload = buildEscortedPayload();
+    rememberVisit(payload);
     const result = await submitPayload(payload);
     $('esc-submit').disabled = false;
-    if (result.queued) { $('success-sub').textContent = 'Your sign-in was queued (offline) and will sync when network returns.'; }
+    if (result.queued) { $('success-sub').textContent = 'Your sign-in is saved on this kiosk and will be sent automatically.'; }
     else { $('success-sub').textContent = 'Your sign-in has been recorded. A copy was sent to management.'; }
     showSuccess(payload.visitorName);
   });
@@ -963,17 +1048,18 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!validateUnescorted()) return;
     $('uns-submit').disabled = true;
     const payload = buildUnescortedPayload();
+    rememberVisit(payload);
     const result = await submitPayload(payload);
     $('uns-submit').disabled = false;
-    if (result.queued) { $('success-sub').textContent = 'Sign-in queued (offline) and will sync when network returns.'; }
+    if (result.queued) { $('success-sub').textContent = 'Sign-in and authorization saved on this kiosk and will be sent automatically.'; }
     else { $('success-sub').textContent = 'Sign-in & authorization recorded. Copy sent to management.'; }
     showSuccess(payload.visitorName);
   });
   // Reset now from success
   $('reset-now').addEventListener('click', resetKiosk);
   // Auto-check ack on input
-  $('esc-name').addEventListener('input', (e) => { if (!$('esc-sig').value) $('esc-sig').value = e.target.value; });
-  $('uns-name').addEventListener('input', (e) => { if (!$('uns-sig').value) $('uns-sig').value = e.target.value; });
+  mirrorSignature('esc-name', 'esc-sig');
+  mirrorSignature('uns-name', 'uns-sig');
   // Toggle check class on Areas
   // (handled in renderAreas)
   // Initial status
