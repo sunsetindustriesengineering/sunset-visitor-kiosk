@@ -26,6 +26,7 @@ var FIELDS = [
 ];
 var HEADERS = ['ID'].concat(FIELDS.map(function (f) { return f[1]; })).concat(['Received At']);
 var MAX_LEN = 500;
+var SENDER_NAME = 'Sunset Visitor Log';  // display name on the emails; replies go to NOTIFY_TO
 
 function doPost(e) {
   var lock = LockService.getScriptLock();
@@ -112,7 +113,7 @@ function notify_(to, d) {
   var co = d.company ? ' (' + clean_(d.company) + ')' : '';
   var body = FIELDS.filter(function (f) { return d[f[0]]; })
     .map(function (f) { return f[1] + ': ' + clean_(d[f[0]]); }).join('\n');
-  MailApp.sendEmail(to, 'Visitor sign-in: ' + clean_(d.visitorName) + co, body);
+  MailApp.sendEmail(to, 'Visitor sign-in: ' + clean_(d.visitorName) + co, body, { name: SENDER_NAME, replyTo: to });
 }
 
 /**
@@ -137,7 +138,7 @@ function weeklyDigest() {
   var body = (n ? n + ' sign-ins in the last 7 days; ' + open + ' with no sign-out recorded.'
                 : 'No sign-ins reached the visitor log in the last 7 days. Check the kiosk footer for a queued count.')
              + String.fromCharCode(10) + url;
-  MailApp.sendEmail(to, subject, body);
+  MailApp.sendEmail(to, subject, body, { name: SENDER_NAME, replyTo: to });
 }
 
 function reply_(obj) {
