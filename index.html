@@ -223,13 +223,6 @@ textarea { min-height: 70px; resize: vertical; }
 /* ===== Two-column row ===== */
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 /* ===== Success screen ===== */
-.signout-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
-.signout-list button {
-  text-align: left; padding: 16px 18px; border: 1.5px solid var(--border); border-radius: 12px;
-  background: var(--white); cursor: pointer; font-size: 18px; font-weight: 600;
-}
-.signout-list button:hover, .signout-list button:active { border-color: var(--orange); background: var(--orange-soft); }
-.signout-list button small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); margin-top: 4px; }
 .success-screen .next { font-size: 16px; color: var(--text); margin: -16px auto 28px; max-width: 560px; }
 .success-screen { align-items: center; justify-content: center; text-align: center; flex: 1; }
 .checkmark {
@@ -330,7 +323,6 @@ footer .status-dot.queued { background: var(--info); }
         </button>
       </div>
       <div class="btn-row">
-        <button type="button" class="btn ghost large" id="btn-signout">Leaving? Sign out</button>
         <button type="button" class="btn primary large" id="btn-start" style="margin-left:auto">Continue →</button>
       </div>
     </section>
@@ -515,22 +507,12 @@ footer .status-dot.queued { background: var(--info); }
         <button type="button" class="btn primary large" id="uns-submit" style="margin-left:auto">Submit Sign-In & Authorize</button>
       </div>
     </section>
-    <!-- ============== SIGN-OUT ============== -->
-    <section class="screen" id="screen-signout">
-      <h1>Signing out</h1>
-      <p class="intro">Tap your name, then hand your visitor badge back before you leave.</p>
-      <div class="signout-list" id="signout-list"></div>
-      <p class="intro" id="signout-empty" style="display:none">Nobody is signed in on this kiosk today. If you can't find your name, please tell your escort.</p>
-      <div class="btn-row">
-        <button type="button" class="btn ghost" id="signout-back">← Back</button>
-      </div>
-    </section>
     <!-- ============== SCREEN 4: SUCCESS ============== -->
     <section class="screen success-screen" id="screen-success">
       <div class="checkmark">✓</div>
       <h1 id="success-greeting">Welcome to Sunset, friend!</h1>
       <p class="sub" id="success-sub">Your sign-in has been recorded. A copy was sent to management.</p>
-      <p class="next" id="success-next">Please wear your visitor badge where it can be seen, stay with your escort, and sign out here when you leave.</p>
+      <p class="next" id="success-next">Please wear your visitor badge where it can be seen, stay with your escort, and hand your badge back to your host when you leave.</p>
       <div class="countdown" id="countdown">10</div>
       <div class="countdown-label">Returning to start in</div>
       <div class="btn-row" style="margin-top: 28px;">
@@ -912,53 +894,14 @@ function updateStatusBadge() {
 }
 window.addEventListener('online', () => { updateStatusBadge(); retryQueue(); });
 window.addEventListener('offline', updateStatusBadge);
-/* ===== Today's visits on this kiosk (for sign-out) ===== */
-function todaysVisits() {
-  const v = JSON.parse(localStorage.getItem('si_visits') || '{}');
-  return v.date === todayDateStr() ? v.list : [];
-}
-function rememberVisit(p) {
-  const list = todaysVisits();
-  list.push({ id: p.visitId, name: p.visitorName, company: p.company, timeIn: p.timeIn, out: false });
-  localStorage.setItem('si_visits', JSON.stringify({ date: todayDateStr(), list }));
-}
-function showSignout() {
-  const list = todaysVisits().filter(v => !v.out);
-  const box = $('signout-list'); box.innerHTML = '';
-  $('signout-empty').style.display = list.length ? 'none' : 'block';
-  list.forEach(v => {
-    const b = document.createElement('button'); b.type = 'button';
-    b.textContent = v.name;
-    const sm = document.createElement('small'); sm.textContent = (v.company || '') + ' · in at ' + fmt12(v.timeIn);
-    b.appendChild(sm);
-    b.addEventListener('click', () => signOut(v));
-    box.appendChild(b);
-  });
-  screen('signout');
-}
-function fmt12(hhmm) {
-  if (!hhmm) return '';
-  const [h, m] = hhmm.split(':').map(Number);
-  return ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + (h >= 12 ? ' PM' : ' AM');
-}
-async function signOut(v) {
-  const payload = { action: 'signout', visitId: v.id, visitorName: v.name, timeOut: nowTimeStr(), dateOfVisit: todayDateStr() };
-  const list = todaysVisits().map(x => x.id === v.id ? Object.assign(x, { out: true }) : x);
-  localStorage.setItem('si_visits', JSON.stringify({ date: todayDateStr(), list }));
-  await submitPayload(payload);
-  $('success-greeting').textContent = 'Thanks for visiting, ' + ((v.name || '').split(' ')[0] || 'friend') + '!';
-  $('success-sub').textContent = 'You are signed out at ' + fmt12(payload.timeOut) + '.';
-  $('success-next').textContent = 'Please hand your visitor badge back before you leave.';
-  screen('success'); startCountdown();
-}
 /* ===== Success / reset ===== */
 function showSuccess(visitorName) {
   // Personalize greeting
   const firstName = (visitorName || '').split(' ')[0] || 'visitor';
   $('success-greeting').textContent = 'Welcome, ' + firstName + '!';
   $('success-next').textContent = state.visitType === 'Unescorted'
-    ? 'Please wear your visitor badge where it can be seen, stay in the areas you are authorized for, and sign out here when you leave.'
-    : 'Please wear your visitor badge where it can be seen, stay with your escort, and sign out here when you leave.';
+    ? 'Please wear your visitor badge where it can be seen, stay in the areas you are authorized for, and hand your badge back to your host when you leave.'
+    : 'Please wear your visitor badge where it can be seen, stay with your escort, and hand your badge back to your host when you leave.';
   screen('success');
   startCountdown();
 }
@@ -1017,9 +960,8 @@ document.addEventListener('DOMContentLoaded', () => {
       screen('unescorted');
     }
   });
+  localStorage.removeItem('si_visits');  // list kept by the old sign-out screen
   $('esc-back').addEventListener('click', () => screen('welcome'));
-  $('btn-signout').addEventListener('click', showSignout);
-  $('signout-back').addEventListener('click', () => screen('welcome'));
   $('uns-back').addEventListener('click', () => screen('welcome'));
   // Briefing modal
   $('open-briefing').addEventListener('click', () => $('briefing-modal').classList.add('show'));
@@ -1037,7 +979,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!validateEscorted()) return;
     $('esc-submit').disabled = true;
     const payload = buildEscortedPayload();
-    rememberVisit(payload);
     const result = await submitPayload(payload);
     $('esc-submit').disabled = false;
     if (result.queued) { $('success-sub').textContent = 'Your sign-in is saved on this kiosk and will be sent automatically.'; }
@@ -1048,7 +989,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!validateUnescorted()) return;
     $('uns-submit').disabled = true;
     const payload = buildUnescortedPayload();
-    rememberVisit(payload);
     const result = await submitPayload(payload);
     $('uns-submit').disabled = false;
     if (result.queued) { $('success-sub').textContent = 'Sign-in and authorization saved on this kiosk and will be sent automatically.'; }
