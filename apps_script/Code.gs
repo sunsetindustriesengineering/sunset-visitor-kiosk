@@ -75,7 +75,7 @@ function doGet() {
   return reply_({ ok: true });
 }
 
-/** Sign-out: write the actual Time Out on the visit's row (found by its ID). */
+/** Not used by the kiosk since 2026-12-14 (sign-out removed); kept for any old queued sign-out. Writes the actual Time Out on the visit's row (found by its ID). */
 function signOut_(sheet, data) {
   var r = findRow_(sheet, String(data.visitId || ''));
   if (!r) return { ok: false, error: 'visit not found' };
@@ -124,18 +124,18 @@ function weeklyDigest() {
   var to = PropertiesService.getScriptProperties().getProperty('NOTIFY_TO');
   if (!to) return;
   var sheet = sheet_(), last = sheet.getLastRow();
-  var since = new Date(Date.now() - 7 * 24 * 3600 * 1000), n = 0, open = 0;
+  var since = new Date(Date.now() - 7 * 24 * 3600 * 1000), n = 0;
   if (last >= 2) {
     var rows = sheet.getRange(2, 1, last - 1, HEADERS.length).getValues();
-    var rc = HEADERS.indexOf('Received At'), oc = HEADERS.indexOf('Time Out');
+    var rc = HEADERS.indexOf('Received At');
     rows.forEach(function (r) {
-      if (r[rc] instanceof Date && r[rc] >= since) { n++; if (!r[oc]) open++; }
+      if (r[rc] instanceof Date && r[rc] >= since) n++;
     });
   }
   var subject = n ? 'Visitor log: ' + n + ' sign-in' + (n === 1 ? '' : 's') + ' last week'
                   : 'Check the visitor kiosk: no sign-ins last week';
   var url = SpreadsheetApp.getActiveSpreadsheet().getUrl();
-  var body = (n ? n + ' sign-ins in the last 7 days; ' + open + ' with no sign-out recorded.'
+  var body = (n ? n + ' sign-in' + (n === 1 ? '' : 's') + ' in the last 7 days.'
                 : 'No sign-ins reached the visitor log in the last 7 days. Check the kiosk footer for a queued count.')
              + String.fromCharCode(10) + url;
   MailApp.sendEmail(to, subject, body, { name: SENDER_NAME, replyTo: to });
